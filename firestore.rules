@@ -1,0 +1,213 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Primitive Helpers & ID Hardening
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Pillar 2: Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'plan', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'displayName', 'email', 'plan', 'createdAt', 'updatedAt']) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.email is string && data.email.size() <= 256 &&
+        (data.plan == 'free' || data.plan == 'pro') &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 128)) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCompany(data, userId) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'state', 'structure', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'name', 'founderName', 'state', 'city',
+          'registeredOfficeState', 'registeredOfficeDistrict',
+          'additionalLocations', 'operatingStates', 'stage',
+          'activity', 'structure', 'ownership', 'operatingLocations', 'premises',
+          'employees', 'existingRegistrations', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.state is string && data.state.size() <= 64 &&
+        data.structure is string && data.structure.size() <= 64 &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 64)) &&
+        (!('registeredOfficeState' in data) || (data.registeredOfficeState is string && data.registeredOfficeState.size() <= 64)) &&
+        (!('registeredOfficeDistrict' in data) || (data.registeredOfficeDistrict is string && data.registeredOfficeDistrict.size() <= 64)) &&
+        (!('additionalLocations' in data) || (data.additionalLocations is list && data.additionalLocations.size() <= 40)) &&
+        (!('operatingStates' in data) || (data.operatingStates is list && data.operatingStates.size() <= 40)) &&
+        (!('founderName' in data) || (data.founderName is string && data.founderName.size() <= 128)) &&
+        (!('stage' in data) || (data.stage is string && data.stage.size() <= 64)) &&
+        (!('activity' in data) || (data.activity is string && data.activity.size() <= 64)) &&
+        (!('ownership' in data) || (data.ownership is string && data.ownership.size() <= 64)) &&
+        (!('operatingLocations' in data) || (data.operatingLocations is string && data.operatingLocations.size() <= 64)) &&
+        (!('premises' in data) || (data.premises is string && data.premises.size() <= 64)) &&
+        (!('employees' in data) || (data.employees is string && data.employees.size() <= 64)) &&
+        (!('existingRegistrations' in data) || (data.existingRegistrations is list && data.existingRegistrations.size() <= 50)) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidTaskProgress(data, userId, companyId) {
+      return data.keys().hasAll(['id', 'companyId', 'userId', 'taskId', 'status', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'companyId', 'userId', 'taskId', 'status', 'isOfficiallyGranted',
+          'completedSubtaskIds', 'notes', 'updatedAt'
+        ]) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.companyId == companyId &&
+        (data.status in ['not_started', 'in_progress', 'completed', 'needs_review']) &&
+        (!('isOfficiallyGranted' in data) || data.isOfficiallyGranted is bool) &&
+        (!('completedSubtaskIds' in data) || (data.completedSubtaskIds is list && data.completedSubtaskIds.size() <= 100)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCompanyNote(data, userId, companyId) {
+      return data.keys().hasAll(['id', 'companyId', 'userId', 'title', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'companyId', 'userId', 'title', 'content', 'createdAt', 'updatedAt']) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.companyId == companyId &&
+        data.title is string && data.title.size() <= 200 &&
+        data.content is string && data.content.size() <= 5000 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    // Pillar 6 & 8: PII Isolation & Secure User Boundaries
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if false; // No blanket user listing
+
+      allow create: if isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().plan == 'free'; // Users cannot self-assign pro tier on create
+
+      allow update: if isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          // Ordinary users can update profile info but cannot modify plan directly
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isOwner(userId) || isAdmin();
+
+      // Subcollections under user: Companies
+      match /companies/{companyId} {
+        allow get: if isOwner(userId) && isValidId(companyId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(companyId) &&
+          isValidCompany(incoming(), userId) &&
+          incoming().id == companyId;
+
+        allow update: if isOwner(userId) &&
+          isValidId(companyId) &&
+          isValidCompany(incoming(), userId) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt;
+
+        allow delete: if isOwner(userId) && isValidId(companyId);
+
+        // Task Progress under Company
+        match /tasks/{taskId} {
+          allow get: if isOwner(userId) && isValidId(companyId) && isValidId(taskId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidId(companyId) &&
+            isValidId(taskId) &&
+            isValidTaskProgress(incoming(), userId, companyId) &&
+            incoming().taskId == taskId;
+
+          allow update: if isOwner(userId) &&
+            isValidId(companyId) &&
+            isValidId(taskId) &&
+            isValidTaskProgress(incoming(), userId, companyId) &&
+            incoming().id == existing().id &&
+            incoming().companyId == existing().companyId &&
+            incoming().userId == existing().userId;
+
+          allow delete: if isOwner(userId) && isValidId(companyId) && isValidId(taskId);
+        }
+
+        // Notes under Company
+        match /notes/{noteId} {
+          allow get: if isOwner(userId) && isValidId(companyId) && isValidId(noteId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidId(companyId) &&
+            isValidId(noteId) &&
+            isValidCompanyNote(incoming(), userId, companyId);
+
+          allow update: if isOwner(userId) &&
+            isValidId(companyId) &&
+            isValidId(noteId) &&
+            isValidCompanyNote(incoming(), userId, companyId) &&
+            incoming().id == existing().id &&
+            incoming().companyId == existing().companyId &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt;
+
+          allow delete: if isOwner(userId) && isValidId(companyId) && isValidId(noteId);
+        }
+      }
+
+      // Entitlements (Client cannot grant, but owner can delete on account deletion)
+      match /entitlements/{entitlementId} {
+        allow get, list: if (isOwner(userId) || isAdmin()) && isValidId(entitlementId);
+        allow create, update: if isAdmin();
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(entitlementId);
+      }
+    }
+
+    // Admins registry: Clients can never write to this collection
+    match /admins/{adminId} {
+      allow read: if isSignedIn() && isValidId(adminId);
+      allow write: if false; // Only backend Firebase Admin SDK can provision
+    }
+
+    // Public Reference Rules (Read-Only to everyone, Writable only by Admin)
+    match /contentRules/{ruleId} {
+      allow get, list: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

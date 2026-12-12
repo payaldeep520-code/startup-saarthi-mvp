@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account profile and subscription metadata",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "plan": { "type": "string", "enum": ["free", "pro"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "email", "plan", "createdAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Company profile created by a founder",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "founderName": { "type": "string", "maxLength": 128 },
+        "state": { "type": "string", "maxLength": 64 },
+        "city": { "type": "string", "maxLength": 64 },
+        "registeredOfficeState": { "type": "string", "maxLength": 64 },
+        "registeredOfficeDistrict": { "type": "string", "maxLength": 64 },
+        "additionalLocations": { "type": "array" },
+        "operatingStates": { "type": "array" },
+        "stage": { "type": "string", "maxLength": 64 },
+        "activity": { "type": "string", "maxLength": 64 },
+        "structure": { "type": "string", "maxLength": 64 },
+        "ownership": { "type": "string", "maxLength": 64 },
+        "operatingLocations": { "type": "string", "maxLength": 64 },
+        "premises": { "type": "string", "maxLength": 64 },
+        "employees": { "type": "string", "maxLength": 64 },
+        "existingRegistrations": { "type": "array" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "name", "state", "structure", "createdAt"]
+    },
+    "TaskProgress": {
+      "title": "TaskProgress",
+      "description": "Status and notes for a specific checklist task under a company",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["not_started", "in_progress", "completed", "needs_review"] },
+        "isOfficiallyGranted": { "type": "boolean" },
+        "completedSubtaskIds": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "companyId", "userId", "taskId", "status", "updatedAt"]
+    },
+    "CompanyNote": {
+      "title": "CompanyNote",
+      "description": "Founder notes attached to a company",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 5000 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "companyId", "userId", "title", "content", "createdAt"]
+    },
+    "Entitlement": {
+      "title": "Entitlement",
+      "description": "User entitlements and payment transactions",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "plan": { "type": "string", "enum": ["free", "pro"] },
+        "status": { "type": "string", "enum": ["active", "expired", "cancelled"] },
+        "transactionRef": { "type": "string", "maxLength": 128 },
+        "expiresAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "plan", "status", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile with private settings and subscription tier"
+    },
+    "/users/{userId}/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Companies belonging to an authenticated user"
+    },
+    "/users/{userId}/companies/{companyId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskProgress" },
+      "description": "Task progress and completion records for a company"
+    },
+    "/users/{userId}/companies/{companyId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/CompanyNote" },
+      "description": "Private founder notes for a company"
+    },
+    "/users/{userId}/entitlements/{entitlementId}": {
+      "schema": { "$ref": "#/entities/Entitlement" },
+      "description": "Subscription and payment record for a user"
+    }
+  }
+}
